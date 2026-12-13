@@ -102,10 +102,10 @@ internal fun ManifestRemoveResultKind.bridgeValue(): String = when (this) {
 internal val WebviewBundleException.bridgeCode: String
     get() = when (this) {
         is WebviewBundleException.CoreIo -> "core.io"
-        is WebviewBundleException.CoreCompress -> "core.compress"
-        is WebviewBundleException.CoreDecompress -> "core.decompress"
-        is WebviewBundleException.CoreEncode -> "core.encode"
-        is WebviewBundleException.CoreDecode -> "core.decode"
+        is WebviewBundleException.CoreCompressionEncode -> "core.compression_encode"
+        is WebviewBundleException.CoreCompressionDecode -> "core.compression_decode"
+        is WebviewBundleException.CoreCborEncode -> "core.cbor_encode"
+        is WebviewBundleException.CoreCborDecode -> "core.cbor_decode"
         is WebviewBundleException.CoreHttp -> "core.http"
         is WebviewBundleException.CoreHttpInvalidUri -> "core.http_invalid_uri"
         is WebviewBundleException.CoreCancelled -> "core.cancelled"

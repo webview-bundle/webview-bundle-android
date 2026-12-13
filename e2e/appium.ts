@@ -9,24 +9,46 @@ if (!process.env.APPIUM_HOME) {
 	process.env.APPIUM_HOME = path.join(os.homedir(), ".appium");
 }
 
-/** Ensures the given Appium drivers are installed into `APPIUM_HOME` (default `~/.appium`). */
+/**
+ * Ensures the given Appium drivers are installed into `APPIUM_HOME` (default `~/.appium`).
+ *
+ * Each entry is `<name>@<version>`. Pin the version: `appium driver install <name>`
+ * installs the latest driver, which may require a newer Appium server than the
+ * one in this package (e.g. drivers for Appium 4 refuse to install on Appium 3).
+ * A driver installed at another version is uninstalled and replaced.
+ */
 export async function ensureAppiumDrivers(drivers: string[]): Promise<void> {
 	const installed = await listInstalledDrivers();
-	for (const driver of drivers) {
-		if (driver in installed) {
+	for (const spec of drivers) {
+		const [name, version] = spec.split("@") as [string, string | undefined];
+		const current = installed[name];
+		if (current && (!version || current.version === version)) {
 			continue;
 		}
-		console.log(`[appium] installing driver: ${driver}`);
-		await execa("appium", ["driver", "install", driver], {
-			preferLocal: true,
-			stdout: "inherit",
-			stderr: "inherit",
-			timeout: 5 * 60_000,
-		});
+		if (current) {
+			console.log(
+				`[appium] replacing driver ${name}@${current.version ?? "?"} with ${spec}`,
+			);
+			await appium(["driver", "uninstall", name]);
+		} else {
+			console.log(`[appium] installing driver: ${spec}`);
+		}
+		await appium(["driver", "install", spec]);
 	}
 }
 
-async function listInstalledDrivers(): Promise<Record<string, unknown>> {
+function appium(args: string[]) {
+	return execa("appium", args, {
+		preferLocal: true,
+		stdout: "inherit",
+		stderr: "inherit",
+		timeout: 5 * 60_000,
+	});
+}
+
+async function listInstalledDrivers(): Promise<
+	Record<string, { version?: string } | undefined>
+> {
 	const { stdout } = await execa(
 		"appium",
 		["driver", "list", "--installed", "--json"],

@@ -106,7 +106,7 @@ class WebViewBundle private constructor(
 
         return try {
             val response = runBlocking { registered.handle(method, uri, headers, null) }
-            response.toWebResourceResponse()
+            response.toWebResourceResponse(headers)
         } catch (error: Exception) {
             // Only handler exceptions fail closed as a 500; fatal Errors (OOM, a
             // missing native library, …) propagate.
@@ -205,7 +205,13 @@ class WebViewBundle private constructor(
                 config.protocols.forEach { protocol ->
                     registered += when (protocol) {
                         is WebViewBundleProtocol.Bundle -> {
-                            val handler = BundleProtocolHandler(source)
+                            val handler = BundleProtocolHandler(
+                                source,
+                                BundleProtocolOptions(
+                                    partSize = protocol.partSize,
+                                    maxRangeLength = protocol.maxRangeLength,
+                                ),
+                            )
                             RegisteredProtocol(protocol, handler::handle, handler)
                         }
 

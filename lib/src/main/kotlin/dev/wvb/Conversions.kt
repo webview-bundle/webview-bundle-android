@@ -2,6 +2,7 @@ package dev.wvb
 
 import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
+import java.io.InputStream
 
 /**
  * Maps a [android.webkit.WebResourceRequest.getMethod] string to the FFI [HttpMethod],
@@ -102,13 +103,25 @@ private fun isRepresentableStatus(code: Int): Boolean =
 /**
  * Converts an FFI [HttpResponse] into a [WebResourceResponse] the WebView can
  * render, mapping statuses [WebResourceResponse] cannot represent to a `502`.
+ *
+ * A body the protocol read in one part is handed over in memory. A larger one is
+ * streamed: the WebView pulls the rest of its parts from the bundle as it reads the
+ * returned stream, and closing that stream releases the response.
+ *
+ * [requestHeaders] are the headers of the request this answers: the WebView skips
+ * the start of a single `Range` request in the returned stream itself (see
+ * [requestRangeSkip]).
  */
-internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
-    val statusCode = status.toInt()
+internal fun HttpResponse.toWebResourceResponse(
+    requestHeaders: Map<String, String>?,
+): WebResourceResponse {
+    val statusCode = status().toInt()
     if (!isRepresentableStatus(statusCode)) {
+        close()
         return synthesizedResponse(502, "unsupported HTTP status $statusCode")
     }
 
+    val headers = headers()
     val contentType = headers.entries
         .firstOrNull { it.key.equals(HEADER_CONTENT_TYPE, ignoreCase = true) }
         ?.value
@@ -118,7 +131,7 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
     // 204 No Content, 205 Reset Content, and 1xx informational responses cannot
     // carry a body (RFC 9110 §6.4.1 / §15.3.{5,6}).
     val bodyless = statusCode == 204 || statusCode == 205 || statusCode in 100..199
-    val payload = if (bodyless) ByteArray(0) else body
+    val streamed = !bodyless && !isDone()
 
     val responseHeaders = LinkedHashMap<String, String>()
     for ((key, value) in headers) {
@@ -127,7 +140,26 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
         if (lower == HEADER_CONTENT_LENGTH) continue // set authoritatively below
         responseHeaders[key] = value
     }
-    responseHeaders["Content-Length"] = payload.size.toString()
+
+    val body: InputStream
+    if (streamed) {
+        headers.entries
+            .firstOrNull { it.key.equals(HEADER_CONTENT_LENGTH, ignoreCase = true) }
+            ?.let { responseHeaders["Content-Length"] = it.value }
+        body = ResponseBodyInputStream(chunk(), false, ::nextBlocking, ::close)
+    } else {
+        // The whole body is at hand: release the native response right away.
+        val payload = if (bodyless) ByteArray(0) else chunk()
+        close()
+        responseHeaders["Content-Length"] = payload.size.toString()
+        body = ByteArrayInputStream(payload)
+    }
+
+    // The WebView skips the first byte position of a single-range request in the
+    // stream itself, whatever the response, so the body is placed after a
+    // skippable prefix of that length.
+    val skip = requestRangeSkip(requestHeaders)
+    val stream = if (skip > 0) SkippablePrefixInputStream(skip, body) else body
 
     return WebResourceResponse(
         mimeType,
@@ -135,8 +167,31 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
         statusCode,
         reasonPhrase(statusCode),
         responseHeaders,
-        ByteArrayInputStream(payload),
+        stream,
     )
+}
+
+/**
+ * The number of bytes the WebView skips at the start of a response body to the
+ * request with [headers]: the first byte position of a `Range: bytes=<first>-[<last>]`
+ * header with a single range, or `0`.
+ *
+ * The WebView's stream reader (`InputStreamReader.SkipToRequestedRange` in
+ * Chromium) skips that many bytes of the stream it is given. It does not skip for
+ * a suffix range (`bytes=-<length>`) or a multi-range request, and it only computes
+ * the bounds of a range from `available()` when that is positive.
+ */
+internal fun requestRangeSkip(headers: Map<String, String>?): Long {
+    val value = headers?.entries
+        ?.firstOrNull { it.key.equals("range", ignoreCase = true) }
+        ?.value?.trim() ?: return 0
+    val eq = value.indexOf('=')
+    if (eq < 0 || !value.substring(0, eq).trim().equals("bytes", ignoreCase = true)) return 0
+    val spec = value.substring(eq + 1).trim()
+    if (',' in spec) return 0
+    val first = spec.substringBefore('-', "").trim()
+    if (first.isEmpty() || !first.all { it in '0'..'9' }) return 0
+    return first.toLongOrNull() ?: 0
 }
 
 /**
