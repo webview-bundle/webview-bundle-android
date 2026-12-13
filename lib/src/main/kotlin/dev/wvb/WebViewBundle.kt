@@ -106,7 +106,7 @@ class WebViewBundle private constructor(
 
         return try {
             val response = runBlocking { registered.handle(method, uri, headers, null) }
-            response.toWebResourceResponse()
+            response.toWebResourceResponse(headers)
         } catch (error: Exception) {
             // Only handler exceptions fail closed as a 500; fatal Errors (OOM, a
             // missing native library, …) propagate.

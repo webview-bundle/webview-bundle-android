@@ -60,8 +60,8 @@ sealed class WebViewBundleProtocol {
      */
     class Bundle internal constructor(
         private val passthrough: BundlePassthrough?,
-        val partSize: ULong? = null,
-        val maxRangeLength: ULong? = null,
+        internal val partSize: ULong? = null,
+        internal val maxRangeLength: ULong? = null,
     ) : WebViewBundleProtocol() {
         override fun matches(host: String): Boolean =
             passthrough == null || !passthrough.shouldPassthrough(host)

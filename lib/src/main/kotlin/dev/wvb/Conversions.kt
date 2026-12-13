@@ -107,8 +107,14 @@ private fun isRepresentableStatus(code: Int): Boolean =
  * A body the protocol read in one part is handed over in memory. A larger one is
  * streamed: the WebView pulls the rest of its parts from the bundle as it reads the
  * returned stream, and closing that stream releases the response.
+ *
+ * [requestHeaders] are the headers of the request this answers: the WebView skips
+ * the start of a single `Range` request in the returned stream itself (see
+ * [requestRangeSkip]).
  */
-internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
+internal fun HttpResponse.toWebResourceResponse(
+    requestHeaders: Map<String, String>?,
+): WebResourceResponse {
     val statusCode = status().toInt()
     if (!isRepresentableStatus(statusCode)) {
         close()
@@ -149,14 +155,11 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
         body = ByteArrayInputStream(payload)
     }
 
-    // The WebView skips the range start of a partial body's stream itself, so the
-    // body is placed after a skippable prefix of that length.
-    val rangeStart = if (statusCode == 206) contentRangeStart(headers) else null
-    val stream = if (rangeStart != null && rangeStart > 0) {
-        SkippablePrefixInputStream(rangeStart, body)
-    } else {
-        body
-    }
+    // The WebView skips the first byte position of a single-range request in the
+    // stream itself, whatever the response, so the body is placed after a
+    // skippable prefix of that length.
+    val skip = requestRangeSkip(requestHeaders)
+    val stream = if (skip > 0) SkippablePrefixInputStream(skip, body) else body
 
     return WebResourceResponse(
         mimeType,
@@ -168,14 +171,28 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
     )
 }
 
-/** The first byte position of a `Content-Range: bytes <start>-<end>/<size>` header. */
-internal fun contentRangeStart(headers: Map<String, String>): Long? =
-    headers.entries
-        .firstOrNull { it.key.equals("content-range", ignoreCase = true) }
-        ?.value?.trim()
-        ?.takeIf { it.startsWith("bytes ", ignoreCase = true) }
-        ?.substring("bytes ".length)?.trim()
-        ?.substringBefore('-')?.toLongOrNull()
+/**
+ * The number of bytes the WebView skips at the start of a response body to the
+ * request with [headers]: the first byte position of a `Range: bytes=<first>-[<last>]`
+ * header with a single range, or `0`.
+ *
+ * The WebView's stream reader (`InputStreamReader.SkipToRequestedRange` in
+ * Chromium) skips that many bytes of the stream it is given. It does not skip for
+ * a suffix range (`bytes=-<length>`) or a multi-range request, and it only computes
+ * the bounds of a range from `available()` when that is positive.
+ */
+internal fun requestRangeSkip(headers: Map<String, String>?): Long {
+    val value = headers?.entries
+        ?.firstOrNull { it.key.equals("range", ignoreCase = true) }
+        ?.value?.trim() ?: return 0
+    val eq = value.indexOf('=')
+    if (eq < 0 || !value.substring(0, eq).trim().equals("bytes", ignoreCase = true)) return 0
+    val spec = value.substring(eq + 1).trim()
+    if (',' in spec) return 0
+    val first = spec.substringBefore('-', "").trim()
+    if (first.isEmpty() || !first.all { it in '0'..'9' }) return 0
+    return first.toLongOrNull() ?: 0
+}
 
 /**
  * A plain-text error response surfaced to the WebView when a handler throws.

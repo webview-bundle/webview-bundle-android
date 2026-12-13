@@ -29,6 +29,7 @@ class ResponseBodyStreamTest {
         val stream = ResponseBodyInputStream(bytes(1, 2), true, { error("next called") }, { closed++ })
 
         assertArrayEquals(bytes(1, 2), stream.readBytes())
+        assertEquals(1, closed)
         stream.close()
         assertEquals(1, closed)
     }
@@ -76,10 +77,22 @@ class ResponseBodyStreamTest {
     }
 
     @Test
-    fun contentRangeStartParsesTheFirstBytePosition() {
-        assertEquals(1024L, contentRangeStart(mapOf("Content-Range" to "bytes 1024-2047/4096")))
-        assertEquals(0L, contentRangeStart(mapOf("content-range" to "bytes 0-9/10")))
-        assertNull(contentRangeStart(mapOf("content-range" to "bytes */10")))
-        assertNull(contentRangeStart(mapOf("content-type" to "video/mp4")))
+    fun requestRangeSkipIsTheFirstBytePositionOfASingleRange() {
+        assertEquals(1024L, requestRangeSkip(mapOf("Range" to "bytes=1024-")))
+        assertEquals(1024L, requestRangeSkip(mapOf("range" to "bytes=1024-2047")))
+        assertEquals(7L, requestRangeSkip(mapOf("Range" to " Bytes = 7 - 9 ")))
+        assertEquals(0L, requestRangeSkip(mapOf("Range" to "bytes=0-")))
+    }
+
+    @Test
+    fun requestRangeSkipIsZeroWhenTheWebViewDoesNotSkip() {
+        assertEquals(0L, requestRangeSkip(null))
+        assertEquals(0L, requestRangeSkip(mapOf("Accept" to "*/*")))
+        // A suffix range has no first byte position.
+        assertEquals(0L, requestRangeSkip(mapOf("Range" to "bytes=-500")))
+        // Multi-range requests are not ranged by the WebView.
+        assertEquals(0L, requestRangeSkip(mapOf("Range" to "bytes=10-19,30-39")))
+        assertEquals(0L, requestRangeSkip(mapOf("Range" to "items=10-19")))
+        assertEquals(0L, requestRangeSkip(mapOf("Range" to "bytes=abc-")))
     }
 }

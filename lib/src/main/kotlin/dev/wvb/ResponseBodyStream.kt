@@ -10,7 +10,10 @@ import java.io.InputStream
  *
  * The WebView reads a response body on a background thread, so [next] may block
  * (`HttpResponse.nextBlocking()`). Only about one part is held in memory at a time.
- * [onClose] runs once, when the stream is closed or the body ends or fails.
+ * [onClose] runs once, when the body ends or fails or the stream is closed.
+ *
+ * Reads and [close] are synchronized, so a close from another thread waits for a
+ * read in progress, and no part is read after the stream is closed.
  */
 internal class ResponseBodyInputStream(
     first: ByteArray,
@@ -27,7 +30,10 @@ internal class ResponseBodyInputStream(
     /** Makes sure a part with unread bytes is at hand, returning `false` at the end of the body. */
     private fun fill(): Boolean {
         while (pos >= part.size) {
-            if (done || closed) return false
+            if (done || closed) {
+                release()
+                return false
+            }
             val nextPart = try {
                 next()
             } catch (e: Exception) {
@@ -45,8 +51,10 @@ internal class ResponseBodyInputStream(
         return true
     }
 
+    @Synchronized
     override fun read(): Int = if (fill()) part[pos++].toInt() and 0xff else -1
 
+    @Synchronized
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         if (len == 0) return 0
         if (!fill()) return -1
@@ -56,8 +64,10 @@ internal class ResponseBodyInputStream(
         return n
     }
 
+    @Synchronized
     override fun available(): Int = if (closed) 0 else part.size - pos
 
+    @Synchronized
     override fun close() {
         if (closed) return
         closed = true
