@@ -9,15 +9,22 @@ if (!process.env.APPIUM_HOME) {
 	process.env.APPIUM_HOME = path.join(os.homedir(), ".appium");
 }
 
-/** Ensures the given Appium drivers are installed into `APPIUM_HOME` (default `~/.appium`). */
+/**
+ * Ensures the given Appium drivers are installed into `APPIUM_HOME` (default `~/.appium`).
+ *
+ * Each entry is `<name>@<version>`. Pin the version: `appium driver install <name>`
+ * installs the latest driver, which may require a newer Appium server than the
+ * one in this package (e.g. drivers for Appium 4 refuse to install on Appium 3).
+ */
 export async function ensureAppiumDrivers(drivers: string[]): Promise<void> {
 	const installed = await listInstalledDrivers();
-	for (const driver of drivers) {
-		if (driver in installed) {
+	for (const spec of drivers) {
+		const name = spec.split("@")[0]!;
+		if (name in installed) {
 			continue;
 		}
-		console.log(`[appium] installing driver: ${driver}`);
-		await execa("appium", ["driver", "install", driver], {
+		console.log(`[appium] installing driver: ${spec}`);
+		await execa("appium", ["driver", "install", spec], {
 			preferLocal: true,
 			stdout: "inherit",
 			stderr: "inherit",

@@ -67,7 +67,8 @@ export async function createTestContext(): Promise<TestContext> {
 		);
 	}
 
-	await ensureAppiumDrivers(["uiautomator2"]);
+	// The last uiautomator2 drivers for Appium 3 are 8.x; 10.x requires Appium 4.
+	await ensureAppiumDrivers(["uiautomator2@8.7.0"]);
 	const device = await ensureAndroidDevice();
 
 	const server = await startAppiumServer(APPIUM_PORT);
