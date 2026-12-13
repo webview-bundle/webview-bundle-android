@@ -1,4 +1,4 @@
 # Bump this when upgrading the FFI, then run `node scripts/install.mjs`.
-# (`ffi/<version>` for releases, `prerelease/<sha>` for prereleases).
+# (`ffi/<version>` for releases, `snapshot-<sha>-<yyyymmdd>` for snapshots).
 # See releases from https://github.com/webview-bundle/webview-bundle.
-0.3.0
+snapshot-76fbca6-20261213

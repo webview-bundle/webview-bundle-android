@@ -50,9 +50,18 @@ sealed class WebViewBundleProtocol {
     /**
      * Serves entries from the bundle source. Handles every `https` host except
      * those the optional [passthrough] sends to the network.
+     *
+     * @property partSize the size of the parts a response body is read and sent in,
+     *   about (`null`: 1 MiB). A larger body is streamed to the WebView one part at a
+     *   time instead of being read into memory whole.
+     * @property maxRangeLength the most bytes a response to a range request holds
+     *   (`null`: no limit). A longer range is answered with its start, and a media
+     *   player requests the rest as it needs it.
      */
     class Bundle internal constructor(
         private val passthrough: BundlePassthrough?,
+        val partSize: ULong? = null,
+        val maxRangeLength: ULong? = null,
     ) : WebViewBundleProtocol() {
         override fun matches(host: String): Boolean =
             passthrough == null || !passthrough.shouldPassthrough(host)
@@ -72,9 +81,13 @@ sealed class WebViewBundleProtocol {
     companion object {
         /**
          * A [Bundle] protocol that serves data from the bundle source.
+         *
+         * @param partSize see [Bundle.partSize].
+         * @param maxRangeLength see [Bundle.maxRangeLength].
          */
         @Suppress("unUsed")
-        fun bundle(): Bundle = Bundle(null)
+        fun bundle(partSize: ULong? = null, maxRangeLength: ULong? = null): Bundle =
+            Bundle(null, partSize, maxRangeLength)
 
         /**
          * A [Bundle] protocol that passes hosts selected by the [passthrough]
@@ -87,10 +100,16 @@ sealed class WebViewBundleProtocol {
          *     passthrough { it.endsWith(".cdn.net") }
          * }
          * ```
+         *
+         * @param partSize see [Bundle.partSize].
+         * @param maxRangeLength see [Bundle.maxRangeLength].
          */
         @Suppress("unUsed")
-        fun bundle(passthrough: BundlePassthrough.() -> Unit): Bundle =
-            Bundle(BundlePassthrough().apply(passthrough))
+        fun bundle(
+            partSize: ULong? = null,
+            maxRangeLength: ULong? = null,
+            passthrough: BundlePassthrough.() -> Unit,
+        ): Bundle = Bundle(BundlePassthrough().apply(passthrough), partSize, maxRangeLength)
 
         /**
          * A [Local] dev-proxy protocol mapping full request hosts to local base

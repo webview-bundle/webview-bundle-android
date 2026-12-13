@@ -56,7 +56,9 @@ node scripts/install.mjs --asset-file .output/android.zip
 ```
 
 Tags follow the upstream convention: `ffi/<version>` for releases and
-`prerelease/<sha>` for prereleases. Run `node scripts/install.mjs --help` for
+`snapshot-<sha>-<yyyymmdd>` for snapshot prereleases (e.g.
+`node scripts/install.mjs snapshot-76fbca6-20261213`). The older
+`prerelease/<sha>` tags are still accepted. Run `node scripts/install.mjs --help` for
 all options.
 
 ## Test App & E2E

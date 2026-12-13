@@ -2,6 +2,7 @@ package dev.wvb
 
 import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
+import java.io.InputStream
 
 /**
  * Maps a [android.webkit.WebResourceRequest.getMethod] string to the FFI [HttpMethod],
@@ -102,13 +103,19 @@ private fun isRepresentableStatus(code: Int): Boolean =
 /**
  * Converts an FFI [HttpResponse] into a [WebResourceResponse] the WebView can
  * render, mapping statuses [WebResourceResponse] cannot represent to a `502`.
+ *
+ * A body the protocol read in one part is handed over in memory. A larger one is
+ * streamed: the WebView pulls the rest of its parts from the bundle as it reads the
+ * returned stream, and closing that stream releases the response.
  */
 internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
-    val statusCode = status.toInt()
+    val statusCode = status().toInt()
     if (!isRepresentableStatus(statusCode)) {
+        close()
         return synthesizedResponse(502, "unsupported HTTP status $statusCode")
     }
 
+    val headers = headers()
     val contentType = headers.entries
         .firstOrNull { it.key.equals(HEADER_CONTENT_TYPE, ignoreCase = true) }
         ?.value
@@ -118,7 +125,7 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
     // 204 No Content, 205 Reset Content, and 1xx informational responses cannot
     // carry a body (RFC 9110 §6.4.1 / §15.3.{5,6}).
     val bodyless = statusCode == 204 || statusCode == 205 || statusCode in 100..199
-    val payload = if (bodyless) ByteArray(0) else body
+    val streamed = !bodyless && !isDone()
 
     val responseHeaders = LinkedHashMap<String, String>()
     for ((key, value) in headers) {
@@ -127,7 +134,29 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
         if (lower == HEADER_CONTENT_LENGTH) continue // set authoritatively below
         responseHeaders[key] = value
     }
-    responseHeaders["Content-Length"] = payload.size.toString()
+
+    val body: InputStream
+    if (streamed) {
+        headers.entries
+            .firstOrNull { it.key.equals(HEADER_CONTENT_LENGTH, ignoreCase = true) }
+            ?.let { responseHeaders["Content-Length"] = it.value }
+        body = ResponseBodyInputStream(chunk(), false, ::nextBlocking, ::close)
+    } else {
+        // The whole body is at hand: release the native response right away.
+        val payload = if (bodyless) ByteArray(0) else chunk()
+        close()
+        responseHeaders["Content-Length"] = payload.size.toString()
+        body = ByteArrayInputStream(payload)
+    }
+
+    // The WebView skips the range start of a partial body's stream itself, so the
+    // body is placed after a skippable prefix of that length.
+    val rangeStart = if (statusCode == 206) contentRangeStart(headers) else null
+    val stream = if (rangeStart != null && rangeStart > 0) {
+        SkippablePrefixInputStream(rangeStart, body)
+    } else {
+        body
+    }
 
     return WebResourceResponse(
         mimeType,
@@ -135,9 +164,18 @@ internal fun HttpResponse.toWebResourceResponse(): WebResourceResponse {
         statusCode,
         reasonPhrase(statusCode),
         responseHeaders,
-        ByteArrayInputStream(payload),
+        stream,
     )
 }
+
+/** The first byte position of a `Content-Range: bytes <start>-<end>/<size>` header. */
+internal fun contentRangeStart(headers: Map<String, String>): Long? =
+    headers.entries
+        .firstOrNull { it.key.equals("content-range", ignoreCase = true) }
+        ?.value?.trim()
+        ?.takeIf { it.startsWith("bytes ", ignoreCase = true) }
+        ?.substring("bytes ".length)?.trim()
+        ?.substringBefore('-')?.toLongOrNull()
 
 /**
  * A plain-text error response surfaced to the WebView when a handler throws.

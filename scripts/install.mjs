@@ -18,12 +18,14 @@
 //
 // Tags follow the upstream convention:
 //   - release:    ffi/<version>      e.g. ffi/0.1.0
-//   - prerelease: prerelease/<sha>   e.g. prerelease/a3f693a
+//   - snapshot:   snapshot-<sha>-<yyyymmdd>   e.g. snapshot-76fbca6-20261213
+//   - prerelease: prerelease/<sha>   e.g. prerelease/a3f693a (older builds)
 //
 // Usage:
 //   node scripts/install.mjs                       # ref pinned in .ffi-version
 //   node scripts/install.mjs 0.1.0                 # -> tag ffi/0.1.0
 //   node scripts/install.mjs ffi/0.1.0             # explicit release tag
+//   node scripts/install.mjs snapshot-76fbca6-20261213  # snapshot release tag
 //   node scripts/install.mjs prerelease/a3f693a    # explicit prerelease tag
 //   node scripts/install.mjs --prerelease a3f693a  # -> tag prerelease/a3f693a
 //   node scripts/install.mjs latest                # highest ffi/* release
@@ -214,6 +216,7 @@ async function resolveTag({ ref, prerelease, repo }) {
 		return tag || die(`no ffi/* release found in ${repo}`);
 	}
 	if (ref.includes("/")) return ref; // already a fully-qualified tag
+	if (ref.startsWith("snapshot-")) return ref; // snapshot release, e.g. snapshot-<sha>-<yyyymmdd>
 	return `ffi/${ref}`; // bare version -> ffi/<version>
 }
 

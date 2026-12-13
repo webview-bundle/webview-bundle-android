@@ -205,7 +205,13 @@ class WebViewBundle private constructor(
                 config.protocols.forEach { protocol ->
                     registered += when (protocol) {
                         is WebViewBundleProtocol.Bundle -> {
-                            val handler = BundleProtocolHandler(source)
+                            val handler = BundleProtocolHandler(
+                                source,
+                                BundleProtocolOptions(
+                                    partSize = protocol.partSize,
+                                    maxRangeLength = protocol.maxRangeLength,
+                                ),
+                            )
                             RegisteredProtocol(protocol, handler::handle, handler)
                         }
 

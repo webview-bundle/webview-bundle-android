@@ -28,8 +28,8 @@ class AndroidTlsTest {
 
                 ProxyProtocolHandler(mapOf("tls-test" to "https://example.com")).use { proxy ->
                     val response = proxy.handle(HttpMethod.GET, "https://tls-test/")
-                    assertEquals(200, response.status.toInt())
-                    assertTrue(response.body.toString(Charsets.UTF_8).contains("Example Domain"))
+                    assertEquals(200, response.status().toInt())
+                    assertTrue(response.bytes().toString(Charsets.UTF_8).contains("Example Domain"))
                 }
             }
         }
